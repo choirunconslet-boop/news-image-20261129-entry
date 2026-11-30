@@ -1,45 +1,45 @@
 #!/usr/bin/env python3
-"""Entrypoint: place the front-page image where the grader expects it.
+"""Move the drawn front page into the grader's output folder.
 
-The image (entry.png, drawn by draw.py in this repository) is copied
-byte for byte into the output directory, so two runs of this program
-always produce identical bytes. Standard library only, no network.
-
-The output directory is $MAKEFUN_OUTPUT_DIR when set, else /output.
-Any failure exits non-zero instead of leaving a partial file behind.
+draw.py renders entry.png; this entrypoint only moves those exact bytes
+to $MAKEFUN_OUTPUT_DIR/entry.png (or /output/entry.png when unset).
+Nothing is generated here, so repeated runs always agree byte for byte.
 """
 
-import hashlib
-import os
-import shutil
-import sys
+from hashlib import sha256
+from os import environ
+from pathlib import Path
+from shutil import copyfile
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCE = os.path.join(HERE, "entry.png")
-TARGET_DIR = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-TARGET = os.path.join(TARGET_DIR, "entry.png")
+ROOT = Path(__file__).resolve().parent
+PICTURE = ROOT / "entry.png"
 
 
-def digest(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def fingerprint(path):
+    """Hex SHA-256 of a file, streamed in 1 MiB blocks."""
+    digest = sha256()
+    with path.open("rb") as handle:
+        while True:
+            block = handle.read(1 << 20)
+            if not block:
+                break
+            digest.update(block)
+    return digest.hexdigest()
 
 
-def main():
-    if not os.path.isfile(SOURCE):
-        print("missing entry.png next to main.py", file=sys.stderr)
-        return 1
-    os.makedirs(TARGET_DIR, exist_ok=True)
-    shutil.copyfile(SOURCE, TARGET)
-    if digest(SOURCE) != digest(TARGET):
-        print("copied entry.png does not match the source", file=sys.stderr)
-        return 1
-    print("entry.png written to", TARGET)
-    return 0
+def run():
+    """Copy entry.png to the output folder and check the copy matches."""
+    # The whole program is this copy: no network, no drawing, no randomness.
+    if not PICTURE.is_file():
+        raise SystemExit("entry.png is missing next to main.py")
+    out_dir = Path(environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+    destination = out_dir / "entry.png"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    copyfile(PICTURE, destination)
+    if fingerprint(PICTURE) != fingerprint(destination):
+        raise SystemExit("copy mismatch: output differs from entry.png")
+    print(f"wrote {destination}")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())
